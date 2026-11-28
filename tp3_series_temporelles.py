@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 3 - Séries temporelles",
@@ -237,8 +237,8 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
+    1. - Grace aux schémas,nous remarquons les matins et les soir de chaque jour,la répétitions des nuit,matin, après-midi et soir. Nous remarquons aussi que la température de l'huile diminue à travers le temps.
+    2. - Nous remarquons que les valeurs sont presque identitique, ce qui est problématique si on entrain sur le début puis on fait un test sur la fin. Car on va tester le modèle sur quelque chose qu'il connait déjà...
     """)
     return
 
@@ -262,8 +262,13 @@ def _(mo):
 @app.function
 def decouper_et_normaliser(valeurs, n_train, n_val, n_test):
     """Découpage chronologique puis normalisation avec les statistiques de l'entraînement."""
-    # TODO 1
-    raise NotImplementedError("À compléter")
+    train = valeurs[:n_train]
+    val = valeurs[n_train:n_train+n_val]
+    test = valeurs[n_train+n_val:n_train+n_val+n_test]
+    moyenne = train.mean(axis=0)
+    ecart_type = train.std(axis=0)
+    norm = lambda x: (x-moyenne)/ ecart_type
+    return norm(train), norm(val), norm(test),moyenne,ecart_type
 
 
 @app.cell(hide_code=True)
@@ -294,8 +299,11 @@ def _(mo):
 def _(np):
     def creer_fenetres(serie, taille_entree, horizon):
         """Série 1D -> X (N, taille_entree), Y (N, horizon)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        N = len(serie) - taille_entree -horizon +1
+        X = np.stack([serie[i:i+taille_entree]for i in range(N)])
+        Y = np.stack([serie[i+taille_entree:i+taille_entree+horizon]for i in range(N)])
+        return X,Y
+
     return (creer_fenetres,)
 
 
@@ -356,13 +364,13 @@ def _(mo):
 def _(np):
     def prevision_naive(X, horizon):
         """Répète la dernière valeur observée."""
-        # TODO 3a
-        raise NotImplementedError("À compléter")
+        return np.repeat(X[:,-1:],horizon, axis=1)
 
     def prevision_saisonniere(X, horizon, periode=24):
         """Recopie ce qui s'est passé une période plus tôt (horizon <= periode)."""
-        # TODO 3b
-        raise NotImplementedError("À compléter")
+        t = X.shape[1]
+        return X[:,t - periode: t-periode+horizon]
+
     return prevision_naive, prevision_saisonniere
 
 
@@ -435,7 +443,7 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** ...
+    **Votre réponse :** La saisonnière (1,54) fait moins bien que la naive (1,27). J'aurai imaginé que la saisonnière soit la meilleure, car elle prends les informations des 24 dernières heures.. comparé à la naive qui prends juste la dernière. Je pense que c'est due aux manques de variations en 24H des données. La température de l"huile change extremement peu si on regarde sur des tranches journalières. Et comme ca ne varie pas beaucoup, la naive est capable de faire une estimation aussi précise (voire plus du coup) que la saisonnière. On remarque aussi que Ridge a eu le meilleure score avec 1,146.
     """)
     return
 
@@ -497,8 +505,9 @@ def _(nn, torch):
 
         def forward(self, x):  # x : (lot, canaux, temps)
             """Convolution qui conserve la longueur et ne regarde jamais le futur."""
-            # TODO 4
-            raise NotImplementedError("À compléter")
+            x = torch.nn.functional.pad(x,(self.marge,0))
+            return self.conv(x)
+
     return (ConvCausale,)
 
 
@@ -558,8 +567,7 @@ def _(mo):
 @app.function
 def decouper_en_patches(x, taille, pas):
     """(lot, longueur) -> (lot, n_patches, taille)."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+    return x.unfold(1,taille,pas)
 
 
 @app.cell(hide_code=True)
@@ -619,8 +627,9 @@ def _(nn):
 
         def forward(self, x):  # x : (lot, longueur)
             """Le modèle interne prédit des écarts par rapport à la dernière valeur observée."""
-            # TODO 6
-            raise NotImplementedError("À compléter")
+            dernier = x[:,-1:]
+            return self.modele(x-dernier)+dernier
+
     return (PrevisionNormalisee,)
 
 
@@ -769,9 +778,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Sans normalisation par fenêtre, la naive est meilleure. Par contre, dès que la normalisation est faite, les 3 modèles TCN,Patch et LSTM battent la naive.Le prétraitement fait gagner entre 0,29 - 0,58. L'écart entre les 3 est seuelemnt de 0,015.
+    2. Le meilleure modèle : Ridge -> 2 328 paramètres donc 18700-85700 pour les autres réseaux.
+    3. Non, PatchTST se place entre le TCN et le LSTM avec des écrats négligeables alors que c'est le modèle le plus lourd. Le Transformeur pourrait prendre l'avantage de plus de données ( sur des années ), plus grande horizon et fenetre d'entrée.
     """)
     return
 
@@ -902,8 +911,13 @@ def _(mo):
 def _(torch):
     def erreur_reconstruction(modele, X):
         """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
-        # TODO 7
-        raise NotImplementedError("À compléter")
+        parametre = next(modele.parameters(),None)
+        appareil = parametre.device if parametre is not None else torch.device("cpu")
+        x = torch.as_tensor(X,dtype=torch.float32,device = appareil)
+        with torch.no_grad():
+            reconstruction = modele(x)
+        return ((reconstruction - x) ** 2).mean(dim=(1, 2)).cpu().numpy()
+
     return (erreur_reconstruction,)
 
 
@@ -934,8 +948,14 @@ def _(mo):
 def _(np):
     def precision_rappel(scores, etiquettes, seuil):
         """Renvoie (precision, rappel) pour les alertes scores > seuil."""
-        # TODO 8
-        raise NotImplementedError("À compléter")
+        alertes = np.array(scores)>seuil
+        anomalies = np.array(etiquettes)==1
+        vp = int((alertes& anomalies).sum())
+        n_alertes, n_anomalies = int(alertes.sum()), int(anomalies.sum())
+        precision = vp/n_alertes if n_alertes > 0 else 0.0
+        rappel = vp/n_anomalies if n_anomalies>0 else 0.0
+        return precision, rappel
+
     return (precision_rappel,)
 
 
@@ -1114,10 +1134,13 @@ def _(mo):
 
     1. Quel seuil retiendriez-vous si une panne de transformateur coûte 50 fois plus cher qu'un déplacement
        inutile ? Et si l'équipe ne peut traiter que deux alertes par semaine ?
-    2. Le seuil choisi sur la validation donne-t-il, sur le test, les fausses alertes et les oublis que vous
+       - Si une panne coûte 50 fois plus qu'un déplacement, le coût sur la validation est minimal au seuil le plus bas, vers le centile 50 : on alerte sur environ une fenêtre sur deux. Les anomalies représentent 25 % des fenêtres, et chaque oubli coûte autant que 50 fausses alertes, donc il vaut mieux tout signaler, quitte à déranger souvent.
+    Si l'équipe ne peut traiter que deux alertes par semaine, la capacité impose le seuil. Avec 237 fenêtres sur environ 17 semaines (14 par semaine), 2 alertes par semaine correspondent à 14 % des fenêtres, soit environ le centile 86.
+    3. Le seuil choisi sur la validation donne-t-il, sur le test, les fausses alertes et les oublis que vous
        attendiez ? Les scores se répartissent-ils de la même façon sur les deux périodes ? Si ce n'est pas le
        cas, que faudrait-il prévoir pour un système qui reste en service plusieurs mois ?
-    3. Quels types d'anomalies injectées sont les plus difficiles à détecter, et pourquoi ?
+       - Non. Au centile 85, la validation donnait 22 fausses alertes et 46 oublis. On s'attendait à un résultat comparable sur le test, et on obtient 3 fausses alertes et 50 oublis : le détecteur alerte beaucoup moins (13 alertes contre 36 sur la validation). La précision est bonne (77 %) mais le rappel s'effondre (17 %). Pour un système en service plusieurs mois, il faudrait surveiller la distribution des scores, recalibrer régulièrement le seuil sur une fenêtre glissante récente, réentraîner l'autoencodeur périodiquement sur des données normales récentes, et utiliser le retour des techniciens (vraie panne ou non) pour réajuster le seuil.
+    5. Quels types d'anomalies injectées sont les plus difficiles à détecter, et pourquoi ?
 
     ...
     """)
@@ -1138,14 +1161,14 @@ def _(mo):
     | Rubrique | Prévision de la température | Détection d'anomalies |
     |---|---|---|
     | Problème métier | Anticiper une surchauffe du transformateur | Alerter l'opérateur sur un comportement anormal |
-    | Baseline classique et son score | ... | ... |
-    | Modèle retenu et pourquoi | ... | ... |
-    | Métrique principale et score obtenu | ... | ... |
-    | Seuil ou réglage retenu, justification métier | ... | ... |
-    | Coût (entraînement, inférence, matériel) | ... | ... |
-    | Principaux cas d'échec | ... | ... |
-    | Le deep learning est-il justifié ici ? | ... | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... | ... |
+    | Baseline classique et son score | Naïve : MAE 1,27 °C ; Ridge : 1,146 °C | ACP : AP 0,445 ; Isolation Forest : AP 0,307 (hasard ≈ 0,25) |
+    | Modèle retenu et pourquoi | Ridge : le meilleur, simple et interprétable | Autoencodeur convolutif : la meilleure AP, avec une avance nette |
+    | Métrique principale et score obtenu | MAE sur 24 h : 1,146 °C (meilleur réseau : TCN normalisé, 1,185 °C) | AP : 0,572 |
+    | Seuil ou réglage retenu, justification métier | Fenêtre de 96 h, alpha = 10. Pour un réseau, la normalisation par fenêtre est indispensable | Centile ≈ 50 si la panne coûte 20 à 50 fois une fausse alerte ; centile ≈ 86 si l'équipe est limitée à 2 alertes par semaine |
+    | Coût (entraînement, inférence, matériel) | 2 328 paramètres, entraînement en quelques ms, tourne sur n'importe quel CPU | Environ 30 s d'entraînement sur CPU, inférence en quelques ms, pas de GPU nécessaire |
+    | Principaux cas d'échec | Changements brusques de charge, dérive du niveau, erreur qui grandit avec l'horizon | Dérive lente, capteur figé, anomalies sur un canal peu variable, seuil qui ne se transporte pas (rappel de 17 % sur le test) |
+    | Le deep learning est-il justifié ici ? | Non : 8 à 37 fois plus de paramètres, plus de 1 000 fois plus de temps d'entraînement, pour un résultat légèrement moins bon | Oui, modérément : +0,13 d'AP par rapport à l'ACP pour un coût négligeable |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Presque : ajouter des intervalles de confiance, les 6 canaux de charge en entrée, un réentraînement périodique et un suivi de la MAE | Non : anomalies synthétiques (à valider sur de vraies pannes), rappel trop faible, recalibrage du seuil à prévoir, indiquer le canal responsable au technicien |
     """)
     return
 

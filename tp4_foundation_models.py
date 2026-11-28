@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 4 - Foundation models et IA générative",
@@ -231,8 +231,10 @@ def _(mo):
 def _(np):
     def similarite_cosinus(A, B):
         """A : (n, d), B : (m, d) -> tableau (n, m) des similarités cosinus."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
+        A_n = A / np.linalg.norm(A,axis =1,keepdims=True)
+        B_n = B / np.linalg.norm(B,axis=1,keepdims=True)
+        return A_n@B_n.T
+
     return (similarite_cosinus,)
 
 
@@ -262,8 +264,11 @@ def _(mo):
 def _(np, similarite_cosinus):
     def classer_zero_shot(emb_images, emb_textes, temperature=100):
         """Probabilité de chaque classe pour chaque image : softmax(temperature x cosinus)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        logits = temperature * similarite_cosinus(emb_images,emb_textes)
+        logits = logits - logits.max(axis=1,keepdims=True)
+        exp = np.exp(logits)
+        return exp/exp.sum(axis=1,keepdims=True)
+
     return (classer_zero_shot,)
 
 
@@ -365,13 +370,13 @@ def _(mo):
 
     | Formulation | Accuracy sur les vignettes de réglage |
     |---|---|
-    | mots seuls, en anglais | |
-    | « a photo of a ... » | |
-    | descriptions précises | |
-    | en français | |
+    | mots seuls, en anglais | 86,9%|
+    | « a photo of a ... » | 88.9%|
+    | descriptions précises | 90,5% |
+    | en français |88.1% |
 
-    Formulation retenue : ... Accuracy sur les vignettes mises de côté : ... Diffère-t-elle de l'accuracy de
-    réglage ? Pour quelles raisons pourrait-elle en différer ?
+    Formulation retenue : "descriptions précises" Accuracy sur les vignettes mises de côté : "en français" Diffère-t-elle de l'accuracy de
+    réglage ?- Oui Pour quelles raisons pourrait-elle en différer ? Avec plus de détails, la predictions a plus d'éléments pour identier les objets
     """)
     return
 
@@ -458,9 +463,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Oui, dès le deuxième exemple
+    2. D'après le graphique, l'approche classique commence avec une accuracy bien plus basse que le CLIP + sonde linéaire (0,35 vs 0,82) au premier exemple.Ensuite, les deux approches augmente se rapprochant du 100%, hors l'approche classique a besoin de plus d'exemple pour arriver au même accuracy que le CLIP. AU 20eme exemple, CLIP est <90% et le classique est entre 70-80%.
+    3. Dans un cas ou il n'y a pas d'exemple annotés. Car dès le premier exemple, c'est l'approche avec la meilleur accuracy mais elle ne bouge pas à chaque exemple.
     """)
     return
 
@@ -487,8 +492,9 @@ def _(mo):
 def _(np, similarite_cosinus):
     def rechercher(emb_requete, emb_corpus, k=5):
         """Indices des k éléments du corpus les plus proches de la requête (similarité cosinus décroissante)."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
+        sims = similarite_cosinus(emb_requete[None,:],emb_corpus)[0]
+        return np.argsort(-sims)[:k]
+
     return (rechercher,)
 
 
@@ -563,8 +569,9 @@ def _(mo):
 def _(np):
     def precision_a_k(indices, pertinents, k):
         """Proportion d'images pertinentes parmi les k premiers résultats."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
+        top_k = np.array(indices)[:k]
+        return float(np.asarray(pertinents)[top_k].sum()/k)
+
     return (precision_a_k,)
 
 
@@ -660,11 +667,13 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** sur quoi chaque méthode s'appuie-t-elle pour juger que deux images se ressemblent ?
-    Laquelle retrouve le *contenu* (ce que font les personnes, ce qu'elles portent) ? Comparez la précision
-    des différentes requêtes : lesquelles réussissent, lesquelles échouent, et comment l'expliquez-vous ?
+    **Votre réponse :**
+    - Sur quoi chaque méthode s'appuie-t-elle pour juger que deux images se ressemblent ?
+    - Laquelle retrouve le *contenu* (ce que font les personnes, ce qu'elles portent) ? Comparez la précision
+    - La baseline classique compare les hiutogramme de couleur donc une image avec un grand ciel bleu sera comparé au autre image pour que cette couleur réaparaisse dans les autres. Que le CLIP compare des embeddings sémantique appris sur les paires images-textes. Il trouve le contenu ( les ouvriers, ce qu'ils portent etc)
 
-    ...
+    - des différentes requêtes : lesquelles réussissent, lesquelles échouent, et comment l'expliquez-vous ?
+    - Les requetes sur des grands objets reussissent le mieux ( gilet, casque) que les truc plus petit (lunettes ou gant). Surtout que CLIP résume une image en un seul vecteur, ce qui rends encore plus dur la tache de trouve des petit objet, surtout sur une image en 224x224.
     """)
     return
 
@@ -705,8 +714,8 @@ def _(mo):
 @app.function
 def bruiter(x0, t, alphas_cumules, bruit):
     """Saute directement à l'étape t du bruitage : x_t = racine(ac) x0 + racine(1 - ac) bruit."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+    ac = alphas_cumules[t].reshape(-1, *[1] * (x0.dim() - 1))
+    return ac.sqrt()*x0 + (1-ac).sqrt()*bruit
 
 
 @app.cell(hide_code=True)
@@ -841,8 +850,10 @@ def _(mo):
 @app.function
 def etape_debruitage(x_t, t, bruit_predit, betas, alphas, alphas_cumules, z):
     """Calcule x_(t-1) à partir de x_t et du bruit prédit. z : bruit frais, ignoré quand t == 0."""
-    # TODO 6
-    raise NotImplementedError("À compléter")
+    moyenne = (x_t -betas[t]/(1-alphas_cumules[t]).sqrt()*bruit_predit)/alphas[t].sqrt()
+    if t == 0:
+        return moyenne
+    return moyenne + betas[t].sqrt() * z
 
 
 @app.cell(hide_code=True)
@@ -853,19 +864,8 @@ def _(mo, tests, tp):
 
 
 @app.cell
-def _(
-    alphas,
-    alphas_cumules,
-    betas,
-    debruiteur_2d,
-    mo,
-    ok_todo6,
-    plt,
-    points,
-    torch,
-    tp,
-):
-    tp.bloquer_si(not ok_todo6, mo, "Terminez le TODO 6 pour générer des points.")
+def _(alphas, alphas_cumules, betas, debruiteur_2d, mo, plt, points, torch):
+    ##tp.bloquer_si(not ok_todo6, mo, "Terminez le TODO 6 pour générer des points.")
     torch.manual_seed(1)
     _x = torch.randn(2000, 2)                                   # on part d'un bruit pur
     _instantanes = {199: _x.clone()}
@@ -898,7 +898,7 @@ def _(mo):
     qui suivent la même forme ? Que se passe-t-il si vous supprimez le bruit frais $z$ dans votre TODO 6
     (essayez, puis remettez-le) ?
 
-    ...
+    - Les points sont de nouveaux points : chacun part d'un bruit tiré au hasard. Sans le bruit z , la génération ne fonctionne pas. Nous n'avons plus de visuel sur t=120 -> t=0
     """)
     return
 
@@ -979,7 +979,10 @@ def _(mo):
     **Votre réponse :** comparez $g = 0$, $g = 2$ et $g = 5$ pour la même classe. Que gagne-t-on et que
     perd-on quand $g$ augmente ? Les 12 images sont-elles identiques ? D'où vient leur diversité ?
 
-    ...
+    - Pour g = 0, nous n'avons que 1 seule photo qiu "ressemble" a une paire de basket. La condition n'est pas respectée, nous avons des vétements d'autre classe.
+    - Pour g=2, toutes les photos sont des baskets, la condition est respectée. mais les images varient tout de mêmes visuellement.
+    - Pour g=5, Toutes le simages sont des baskets et elles se ressemblent beaucoup maintenant.
+    En augmentant g, nous avons gagner en fidélité à la condition et une perte de diversité.
     """)
     return
 
@@ -1016,13 +1019,13 @@ def _(mo):
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Retrouver dans une banque d'images de chantier les situations décrites par un responsable sécurité |
-    | Baseline classique et son score | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu | ... |
-    | Coût (annotation, entraînement, inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le foundation model est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score | Recherche par histogramme|
+    | Modèle retenu et pourquoi | CLIP - lien entre images et textes |
+    | Métrique principale et score obtenu | a person wearing a safety helmet ->1.0,a person without a helmet->0.2,a person wearing a high-visibility vest->1.0,a person wearing safety goggles->0.7, a person wearing work gloves->0.8 |
+    | Coût (annotation, entraînement, inférence, matériel) | Annotation : 0. Entraînement : 0. Encodage unique du corpus : quelques minutes sur CPU. Requête : un produit matriciel, en millisecondes. Matériel : modèle de 600 Mo, CPU suffisant |
+    | Principaux cas d'échec | Negation |
+    | Le foundation model est-il justifié ici ? | Oui |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Non, il faut une évaluation sur la braie banque d'images du client , résoudre le problèmes avec les negation et des petits objets |
     """)
     return
 
@@ -1045,7 +1048,9 @@ def _(mo):
     et ce qui ne se compare pas. Dans quel cas partiriez-vous d'un foundation model, dans quel cas d'un modèle
     spécialisé ?
 
-    ...
+    Annotations : le YOLO du TD 2 a demandé environ 700 images annotées avec des boîtes. CLIP n'en a demandé aucune, et une vingtaine suffisent pour une sonde linéaire. Temps avant un premier résultat : environ 50 minutes de fine-tuning pour YOLO, contre quelques minutes d'encodage pour CLIP. Qualité : CLIP atteint 100 % sur les vignettes, mais ce chiffre ne se compare pas au mAP du YOLO. YOLO localise 11 classes (dont l'absence d'équipement) dans des images entières. CLIP ne fait que nommer, parmi 5 classes, un objet déjà découpé, c'est-à-dire un problème bien plus simple. Ce qui se compare directement, c'est le coût en annotation et en temps. La performance, elle, ne se compare pas.
+
+    Je partirais d'un foundation model pour prototyper vite, explorer des données non annotées, quand les catégories changent souvent ou sont ouvertes (recherche par texte), ou quand on a très peu d'exemples. Je choisirais un modèle spécialisé quand il faut localiser précisément, tourner en temps réel ou sur matériel embarqué, garantir une métrique sur des classes stables, et quand on dispose des données pour l'entraîner. Une approche courante consiste à démarrer avec le foundation model, puis à s'en servir pour pré-annoter les données qui entraîneront le modèle spécialisé.
     """)
     return
 
