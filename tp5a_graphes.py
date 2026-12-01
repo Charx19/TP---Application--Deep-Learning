@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 5a - Graphes et recommandation",
@@ -228,7 +228,7 @@ def _(mo):
     **Votre réponse :** laquelle des deux informations est la plus utile ici, le contenu ou les liens ?
     Reliez-le au pourcentage de citations entre articles du même thème affiché plus haut.
 
-    ...
+    Ce sont les liens qui sont les plus utiles. Nous le remarquons dans le accuracy de 72% au lieu de 59%.
     """)
     return
 
@@ -261,8 +261,10 @@ def _(mo):
 def _(torch):
     def normaliser_adjacence(A):
         """A : (N, N) à valeurs 0/1. Renvoie D^(-1/2) (A + I) D^(-1/2), sans modifier A."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
+        A_tilde = A + torch.eye(len(A))
+        d = A_tilde.sum(dim=1)
+        return A_tilde/ (d.sqrt()[:,None]*d.sqrt()[None,:])
+
     return (normaliser_adjacence,)
 
 
@@ -293,8 +295,8 @@ def _(nn):
 
         def forward(self, x, A_norm):  # x : (N, entree), A_norm : (N, N)
             """Chaque nœud transforme ses caractéristiques, puis agrège celles de ses voisins."""
-            # TODO 2
-            raise NotImplementedError("À compléter")
+            return A_norm @ self.lineaire(x)
+
     return (CoucheGCN,)
 
 
@@ -474,9 +476,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Notre accuracy augmente à plus de 80%
+    2. Non, son accuracy est presque identique aux GCN. Notre graphe est très interconnecté donc presque tout les voisins sont utile ici, ce qui n'arrange pas la situation pour le GAT. IL faudrait un graphe avec moins d'interconnection pour que GAT apporte plus au jeu de données.
+    3. Avec 1 couche, notre neoud voit seulement ces voisins directs, il manque les autres. Pour 8 couches, nous voyons l'accuracy continué de baisser, il semblerait qu'on ait un problème de sur-lissage.  Avant de conclure, il faudrait lancer plusieurs graines par profondeur et regarder la moyenne et l'écart.
     """)
     return
 
@@ -516,8 +518,14 @@ def _(mo):
 def _(np):
     def recommander(embeddings, noeud, k, deja_lies):
         """Indices des k nœuds les plus similaires à `noeud`, hors lui-même et hors `deja_lies`."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
+        normes = np.linalg.norm(embeddings,axis=1)
+        normes[normes == 0]=1
+        E = embeddings / normes[:,None]
+        sim=E@E[noeud]
+        sim[noeud]= -np.inf
+        sim[list(deja_lies)]=-np.inf
+        return np.argsort(-sim)[:k]
+
     return (recommander,)
 
 
